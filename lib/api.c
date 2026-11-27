@@ -210,6 +210,17 @@ static int request_table_ver_and_size(ryzen_access ry) {
 		case FAM_STRIXHALO:
 			get_table_ver_msg = 0x6;
 			break;
+		case FAM_DRAGONRANGE:
+		case FAM_FIRERANGE:
+			// /dev/mem path (no ryzen_smu, or one without pm_table sysfs):
+			// RSMU 0x5 returns the PM table version (FlyGoat/RyzenAdj 44438e1).
+			// With ryzen_smu's pm_table sysfs, fall through and keep trusting
+			// its version and size, as before (validated on msa21-26).
+			if (!is_using_smu_driver() || pm_table_uses_devmem(ry->os_access)) {
+				get_table_ver_msg = 0x5;
+				break;
+			}
+			/* fall through */
 		default:
 #ifndef _WIN32
 			// Desktop Raphael / Dragon Range (Ryzen 7000) have no known "get PM
@@ -318,6 +329,18 @@ static int request_table_addr(ryzen_access ry)
 	case FAM_STRIXHALO:
 		get_table_addr_msg = 0x66;
 		break;
+	case FAM_DRAGONRANGE:
+	case FAM_FIRERANGE:
+		// RSMU 0x4 with args 1,1 returns the 64-bit PM table address
+		// (FlyGoat/RyzenAdj 44438e1). Needed only for /dev/mem reads: without
+		// ryzen_smu, or with a ryzen_smu that has no pm_table sysfs export.
+		if (!is_using_smu_driver() || pm_table_uses_devmem(ry->os_access)) {
+			args.arg0 = 1;
+			args.arg1 = 1;
+			get_table_addr_msg = 0x4;
+			break;
+		}
+		/* fall through */
 	default:
 #ifndef _WIN32
 		// In ryzen_smu kernel-module mode the PM table is read straight from
@@ -342,6 +365,8 @@ static int request_table_addr(ryzen_access ry)
 	case FAM_KRACKANPOINT:
 	case FAM_STRIXPOINT:
 	case FAM_STRIXHALO:
+	case FAM_DRAGONRANGE:
+	case FAM_FIRERANGE:
 		ry->table_addr = (uint64_t) args.arg1 << 32 | args.arg0;
 		break;
 	default:
@@ -381,6 +406,13 @@ static int request_transfer_table(ryzen_access ry)
 	case FAM_STRIXPOINT:
 	case FAM_STRIXHALO:
 		transfer_table_msg = 0x65;
+		break;
+	case FAM_DRAGONRANGE:
+	case FAM_FIRERANGE:
+		// RSMU 0x3: transfer the PM table to DRAM (FlyGoat/RyzenAdj 44438e1).
+		// Only reached on the /dev/mem path (refresh_table skips it when
+		// ryzen_smu exports pm_table through sysfs).
+		transfer_table_msg = 0x3;
 		break;
 	default:
 		printf("request_transfer_table is not supported on this family\n");
